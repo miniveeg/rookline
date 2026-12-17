@@ -23,7 +23,7 @@ const CHESSCOM_API = "https://api.chess.com/pub";
 const CHESSCOM_SITE = "https://www.chess.com";
 const CORS_RELAYS = ["https://proxy.cors.dev/", "https://cors.page/"];
 
-async function directGet<T>(url: string): Promise<T> {
+async function fetchJson<T>(url: string): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -70,10 +70,27 @@ async function directGet<T>(url: string): Promise<T> {
   }
 }
 
+/** Static hosting has no server, so chess.com is read through public CORS relays. */
+async function relayGet<T>(targetUrl: string): Promise<T> {
+  let lastError: ApiError | null = null;
+  for (const relay of CORS_RELAYS) {
+    try {
+      return await fetchJson<T>(`${relay}${targetUrl}`);
+    } catch (error) {
+      lastError =
+        error instanceof ApiError
+          ? error
+          : new ApiError("Chess.com could not complete that request. Try again in a moment.", 502, "upstream");
+      if (lastError.status === 429) break;
+    }
+  }
+  throw lastError ?? new ApiError("Chess.com did not answer. Check your internet connection and try again.", 502, "network");
+}
+
 async function getJson<T>(path: string): Promise<T> {
   if (USE_DIRECT_CHESSCOM) {
     if (path.startsWith("/api/chesscom/")) {
-      return directGet<T>(`${CHESSCOM_API}${path.slice("/api/chesscom".length)}`);
+      return relayGet<T>(`${CHESSCOM_API}${path.slice("/api/chesscom".length)}`);
     }
     throw new ApiError("Unknown API route.", 404, "not_found");
   }
@@ -118,18 +135,15 @@ async function resolveGameDirect(kind: "live" | "daily", id: string): Promise<Ra
 
   for (const candidate of kinds) {
     const target = `${CHESSCOM_SITE}/callback/${candidate}/game/${id}`;
-    for (const relay of CORS_RELAYS) {
-      try {
-        const result = await directGet<{ game?: CallbackGame }>(`${relay}${target}`);
-        if (result?.game) {
-          callback = result;
-          break;
-        }
-      } catch {
-        // Try the next relay, or the other game kind.
+    try {
+      const result = await relayGet<{ game?: CallbackGame }>(target);
+      if (result?.game) {
+        callback = result;
+        break;
       }
+    } catch {
+      // A game is either live or daily. Try the other kind before giving up.
     }
-    if (callback?.game) break;
   }
 
   if (!callback?.game) {
@@ -179,7 +193,7 @@ async function resolveGameDirect(kind: "live" | "daily", id: string): Promise<Ra
       const url = `${CHESSCOM_API}/player/${encodeURIComponent(name.toLowerCase())}/games/${year}/${month}`;
       let archive: { games?: RawChessComGame[] };
       try {
-        archive = await directGet<{ games?: RawChessComGame[] }>(url);
+        archive = await relayGet<{ games?: RawChessComGame[] }>(url);
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) continue;
         throw error;
