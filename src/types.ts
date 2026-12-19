@@ -111,6 +111,8 @@ export interface MoveAnalysis {
   category: Classification;
   winDrop: number;
   accuracy: number;
+  /** Unclamped per-move accuracy used to average the side accuracy. */
+  accuracyRaw: number;
   evalBefore: EngineScore;
   evalAfter: EngineScore;
   bestUci: string;

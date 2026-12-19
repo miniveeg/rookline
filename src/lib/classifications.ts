@@ -100,7 +100,7 @@ export const CLASS_META: Record<Classification, ClassificationMeta> = {
   miss: {
     label: "Miss",
     plural: "Misses",
-    blurb: "Misses a winning chance.",
+    blurb: "Fails to punish the opponent’s mistake.",
     glyph: "×",
     tone: "negative",
   },

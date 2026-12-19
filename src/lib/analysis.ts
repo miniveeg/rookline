@@ -16,7 +16,13 @@ import type {
 import { emptyCounts } from "./classifications";
 import { EngineDisposedError, type EnginePool } from "./engine";
 import { getEngineOption } from "./engines";
-import { clamp, expectedPointsForColor, scoreToWhite, winProbabilityForColor } from "./format";
+import {
+  clamp,
+  expectedPointsForColor,
+  expectedPointsWithCurve,
+  scoreToWhite,
+  winProbabilityForColor,
+} from "./format";
 import { isBookPosition, normalizeSan } from "./openings";
 
 export class AnalysisCancelledError extends Error {
@@ -50,6 +56,20 @@ const PIECE_VALUES: Record<string, number> = {
   q: 9,
   k: 0,
 };
+
+/**
+ * Accuracy calibration fitted against Chess.com Game Review accuracy on test
+ * games. Each move scores 100 - A * (1 - exp(-d * expectedPointsLoss)).
+ * Big mistakes can push a single move below zero; the side average is clamped
+ * to 0-100 at the end. Stronger engines need a slightly flatter curve because
+ * their evaluations swing less than a quick engine's.
+ */
+const ACCURACY_CALIBRATION: Record<EngineId, { slope: number; clampCp: number; decay: number; scale: number }> = {
+  quick: { slope: 0.005, clampCp: 600, decay: 0.075, scale: 172 },
+  balanced: { slope: 0.005, clampCp: 600, decay: 0.075, scale: 172 },
+  deep: { slope: 0.0033, clampCp: 800, decay: 0.075, scale: 172 },
+};
+
 
 function moveObject(uci: string): { from: Square; to: Square; promotion?: Promotion } {
   return {
@@ -454,17 +474,15 @@ function isTrickyMove(input: TrickyInput): boolean {
 function summarizeSide(moves: MoveAnalysis[], color: Color): SideSummary {
   const own = moves.filter((move) => move.color === color);
   const counts = emptyCounts();
-  let reciprocalSum = 0;
+  let accuracySum = 0;
 
   for (const move of own) {
     counts[move.category] += 1;
-    // Harmonic mean with a floor of 20 keeps one blunder from being ignored,
-    // without letting a single move erase a whole good game.
-    reciprocalSum += 1 / Math.max(move.accuracy, 20);
+    accuracySum += move.accuracyRaw;
   }
 
   return {
-    accuracy: own.length > 0 ? own.length / reciprocalSum : null,
+    accuracy: own.length > 0 ? clamp(accuracySum / own.length, 0, 100) : null,
     counts,
     moveCount: own.length,
   };
@@ -603,8 +621,10 @@ export async function analyzeGame(
 
   const moves: MoveAnalysis[] = [];
   const normalizedSans: string[] = [];
+  const accuracyCurve = ACCURACY_CALIBRATION[engineId] ?? ACCURACY_CALIBRATION.balanced;
   let previousMover: Color | null = null;
   let previousEpLoss = 0;
+  let previousCategory: Classification | null = null;
 
   for (let index = 0; index < game.moves.length; index += 1) {
     const rawMove = game.moves[index];
@@ -626,9 +646,31 @@ export async function analyzeGame(
     const epAfterRaw = expectedPointsForColor(after.scoreWhite, mover, rating);
     const epAfter = playedBest ? epBefore : epAfterRaw;
     const winDrop = playedBest ? 0 : clamp((epBefore - epAfterRaw) * 100, 0, 100);
-    const accuracy = playedBest
-      ? 100
-      : clamp(103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669, 0, 100);
+    const legalCount = legalMoveCount(rawMove.fenBefore);
+
+    // Accuracy uses a fixed curve per engine, not the rating-aware
+    // classification curve. Chess.com-style accuracy stays stable even in
+    // low-rated games, while move labels are more forgiving there.
+    const accuracyEpBefore = expectedPointsWithCurve(
+      before.scoreWhite,
+      mover,
+      accuracyCurve.slope,
+      accuracyCurve.clampCp,
+    );
+    const accuracyEpAfter = expectedPointsWithCurve(
+      after.scoreWhite,
+      mover,
+      accuracyCurve.slope,
+      accuracyCurve.clampCp,
+    );
+    const accuracyLoss = playedBest
+      ? 0
+      : clamp((accuracyEpBefore - accuracyEpAfter) * 100, 0, 100);
+    const accuracyRaw =
+      playedBest || book || legalCount <= 1
+        ? 100
+        : 100 - accuracyCurve.scale * (1 - Math.exp(-accuracyCurve.decay * accuracyLoss));
+    const accuracy = clamp(accuracyRaw, 0, 100);
     const engineBestLine = before.lines[0];
     const bestLineSan =
       engineBestLine && engineBestLine.sanMoves.length > 0
@@ -661,7 +703,6 @@ export async function analyzeGame(
         : winProbabilityForColor(after.scoreWhite, mover);
     const notAlreadyWinning = alternativeWin < 0.9;
 
-    const legalCount = legalMoveCount(rawMove.fenBefore);
     const isSacrifice = detectSacrifice(
       rawMove.fenBefore,
       rawMove.fenAfter,
@@ -683,17 +724,21 @@ export async function analyzeGame(
       onlyMoveGap >= criticalGap;
 
     const opponentKnown = index > 0 && previousMover !== null && previousMover !== mover;
-    const opponentJustErred = opponentKnown && previousEpLoss >= 5;
+    const previousWasError =
+      previousCategory === "mistake" || previousCategory === "blunder" || previousCategory === "miss";
+    // A Miss is a move that fails to capitalize on the opponent's mistake:
+    // the mover had at least an even chance before the move and let it slip
+    // to roughly equal or worse. The loss bar is lower than a Mistake's.
+    const opponentJustErred = opponentKnown && previousWasError && previousEpLoss >= 5;
     const missedWin =
-      opponentJustErred && epBefore >= 0.65 && winDrop >= 10 && epAfter >= 0.45;
+      opponentJustErred && winDrop >= 5 && epBefore >= 0.5 && epAfter <= 0.6;
     const afterMateForMover = hasMateFor(after.scoreWhite, mover);
     const missedMate =
       before.lines.length > 0 &&
       topHasMate &&
       !playedBest &&
       !afterMateForMover &&
-      winDrop >= 5 &&
-      epAfter >= 0.5;
+      winDrop >= 2;
 
     const opponent: Color = mover === "w" ? "b" : "w";
     const allowedMate = hasMateFor(after.scoreWhite, opponent);
@@ -733,7 +778,7 @@ export async function analyzeGame(
       category = "miss";
     } else if (tricky) {
       category = "tricky";
-    } else if (winDrop > 15) {
+    } else if (winDrop > 10) {
       category = "mistake";
     } else if (winDrop > 5) {
       category = "inaccuracy";
@@ -759,6 +804,7 @@ export async function analyzeGame(
       category,
       winDrop,
       accuracy,
+      accuracyRaw,
       evalBefore: before.scoreWhite,
       evalAfter: after.scoreWhite,
       bestUci,
@@ -774,6 +820,7 @@ export async function analyzeGame(
 
     previousMover = mover;
     previousEpLoss = winDrop;
+    previousCategory = category;
   }
 
   return {

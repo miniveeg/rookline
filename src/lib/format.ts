@@ -13,21 +13,34 @@ export function scoreToWhite(score: { type: "cp" | "mate"; value: number }, side
 }
 
 /**
- * Expected-points curve. Chess.com does not publish its exact curve, so this
- * approximation rises with rating: low-rated games are volatile, so a +10
- * position is far from a certain win, while higher-rated players convert it.
+ * Expected-points curve used for move classification. Chess.com does not
+ * publish its exact curve. Lower-rated players convert advantages less
+ * reliably, so the curve is flatter at low ratings and steeper at high
+ * ratings. The ceiling is scaled to Stockfish evaluations from game-review
+ * data; the floor is flatter so very low-rated games still match the labels
+ * Chess.com shows on test games.
  */
 export function expectedPointsSlope(rating?: number | null): number {
   const safeRating = rating === null || rating === undefined ? 1500 : clamp(rating, 400, 2900);
-  return clamp(0.0015 + ((safeRating - 400) * 0.002) / 2600, 0.0015, 0.0036);
+  return clamp(0.0015 + ((safeRating - 400) * 0.0027) / 2500, 0.0015, 0.0042);
+}
+
+/** Expected points for the given color with an explicit logistic curve. */
+export function expectedPointsWithCurve(
+  score: EngineScore,
+  color: Color,
+  slope: number,
+  clampCp = 1200,
+): number {
+  const value = color === "w" ? score.value : -score.value;
+  if (score.type === "mate" || Math.abs(value) >= 9000) return value > 0 ? 1 : 0;
+  const cp = clamp(value, -clampCp, clampCp);
+  return 1 / (1 + Math.exp(-slope * cp));
 }
 
 /** Expected points for White, from 0 to 1, adjusted for player rating. */
 export function expectedPointsWhite(score: EngineScore, rating?: number | null): number {
-  if (score.type === "mate") return score.value > 0 ? 1 : 0;
-  if (Math.abs(score.value) >= 9000) return score.value > 0 ? 1 : 0;
-  const cp = clamp(score.value, -1200, 1200);
-  return 1 / (1 + Math.exp(-expectedPointsSlope(rating) * cp));
+  return expectedPointsWithCurve(score, "w", expectedPointsSlope(rating), 1200);
 }
 
 /** Expected points for the given color, from 0 to 1, adjusted for player rating. */
@@ -36,8 +49,7 @@ export function expectedPointsForColor(
   color: Color,
   rating?: number | null,
 ): number {
-  const white = expectedPointsWhite(score, rating);
-  return color === "w" ? white : 1 - white;
+  return expectedPointsWithCurve(score, color, expectedPointsSlope(rating), 1200);
 }
 
 /** Probability that White wins, from 0 to 1. Used for the evaluation bar. */
