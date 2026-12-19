@@ -281,6 +281,36 @@ function detectSacrifice(
 }
 
 /**
+ * True when the moved rook or queen can be captured for a net material gain
+ * of at least two pawns. Used only as a safeguard in already-lost positions,
+ * where giving away a major piece can still leave expected points near zero.
+ */
+function movedMajorPieceHangs(fenAfter: string, rawMove: RawPly, mover: Color): boolean {
+  if (rawMove.promotion) return false;
+  if (rawMove.piece !== "r" && rawMove.piece !== "q") return false;
+  const capturedValue = rawMove.captured ? (PIECE_VALUES[rawMove.captured] ?? 0) : 0;
+  try {
+    const chess = new Chess(fenAfter);
+    const target = chess.get(rawMove.to as Square);
+    if (!target || target.color !== mover || (target.type !== "r" && target.type !== "q")) return false;
+    for (const capture of chess.moves({ verbose: true })) {
+      if (!capture.captured || capture.to !== rawMove.to) continue;
+      const gain = seeCapture(
+        fenAfter,
+        capture.from as Square,
+        capture.to as Square,
+        capture.promotion as Promotion | undefined,
+        0,
+      );
+      if (gain - capturedValue >= 2) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/**
  * Follows the engine's best line after a move and reports whether the mover
  * ends up materially down compared with the position before the move.
  */
@@ -766,6 +796,17 @@ export async function analyzeGame(
       winDrop > BLUNDER_BAND &&
       (allowedMate || lostMaterialInLine(rawMove.fenBefore, rawMove.fenAfter, after.lines[0], mover));
     const isMiss = !isBlunder && (missedWin || missedMate);
+    // When a player is already lost, expected points are near zero, so giving
+    // away a major piece can still look like an Excellent move. Keep a small
+    // material safeguard for a new hanging rook or queen in a lost position.
+    const lostMajorPiece =
+      !playedBest &&
+      !book &&
+      !brilliant &&
+      !isRecapture &&
+      winDrop <= GOOD_BAND &&
+      epAfter < 0.5 &&
+      movedMajorPieceHangs(rawMove.fenAfter, rawMove, mover);
     const tricky = isTrickyMove({
       fenBefore: rawMove.fenBefore,
       fenAfter: rawMove.fenAfter,
@@ -798,7 +839,7 @@ export async function analyzeGame(
       category = "miss";
     } else if (tricky) {
       category = "tricky";
-    } else if (winDrop > MISTAKE_BAND) {
+    } else if (winDrop > MISTAKE_BAND || lostMajorPiece) {
       category = "mistake";
     } else if (winDrop > INACCURACY_BAND) {
       category = "inaccuracy";

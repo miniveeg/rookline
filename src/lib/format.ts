@@ -14,15 +14,20 @@ export function scoreToWhite(score: { type: "cp" | "mate"; value: number }, side
 
 /**
  * Expected-points curve used for move classification. Chess.com does not
- * publish its exact curve. Lower-rated players convert advantages less
- * reliably, so the curve is flatter at low ratings and steeper at high
- * ratings. The ceiling is scaled to Stockfish evaluations from game-review
- * data; the floor is flatter so very low-rated games still match the labels
- * Chess.com shows on test games.
+ * publish its exact curve. Lower-rated players convert big advantages less
+ * reliably, so their curve is flatter and stays less decisive near the ends.
+ * The high-rating end is scaled to Stockfish evaluations from Chess.com's
+ * reviewed-move data, where the classification bands fit best near 0.0043.
  */
 export function expectedPointsSlope(rating?: number | null): number {
   const safeRating = rating === null || rating === undefined ? 1500 : clamp(rating, 400, 2900);
-  return clamp(0.0015 + ((safeRating - 400) * 0.0027) / 2500, 0.0015, 0.0042);
+  return clamp(0.0028 + ((safeRating - 400) * 0.0015) / 2500, 0.0028, 0.0043);
+}
+
+/** Expected-points clamp for classification. Low-rated games keep more doubt at big evals. */
+export function expectedPointsClamp(rating?: number | null): number {
+  const safeRating = rating === null || rating === undefined ? 1500 : clamp(rating, 400, 2900);
+  return clamp(800 + ((safeRating - 400) * 400) / 2500, 800, 1200);
 }
 
 /** Expected points for the given color with an explicit logistic curve. */
@@ -44,7 +49,12 @@ export function expectedPointsForColor(
   color: Color,
   rating?: number | null,
 ): number {
-  return expectedPointsWithCurve(score, color, expectedPointsSlope(rating), 1200);
+  return expectedPointsWithCurve(
+    score,
+    color,
+    expectedPointsSlope(rating),
+    expectedPointsClamp(rating),
+  );
 }
 
 /** Probability that White wins, from 0 to 1. Used for the evaluation bar. */
