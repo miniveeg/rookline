@@ -64,11 +64,31 @@ const PIECE_VALUES: Record<string, number> = {
  * to 0-100 at the end. Stronger engines need a slightly flatter curve because
  * their evaluations swing less than a quick engine's.
  */
-const ACCURACY_CALIBRATION: Record<EngineId, { slope: number; clampCp: number; decay: number; scale: number }> = {
-  quick: { slope: 0.005, clampCp: 600, decay: 0.075, scale: 172 },
-  balanced: { slope: 0.005, clampCp: 600, decay: 0.075, scale: 172 },
+interface AccuracyCalibration {
+  slope: number;
+  clampCp: number;
+  decay: number;
+  scale: number;
+}
+
+const BALANCED_ACCURACY: AccuracyCalibration = {
+  slope: 0.005,
+  clampCp: 600,
+  decay: 0.075,
+  scale: 172,
+};
+
+const ACCURACY_CALIBRATION: Record<EngineId, AccuracyCalibration> = {
+  quick: BALANCED_ACCURACY,
+  balanced: BALANCED_ACCURACY,
   deep: { slope: 0.0033, clampCp: 800, decay: 0.075, scale: 172 },
 };
+
+/** Expected-points-loss bands, in percentage points, matching Chess.com's published labels. */
+const GOOD_BAND = 2;
+const INACCURACY_BAND = 5;
+const MISTAKE_BAND = 10;
+const BLUNDER_BAND = 20;
 
 
 function moveObject(uci: string): { from: Square; to: Square; promotion?: Promotion } {
@@ -145,8 +165,9 @@ function legalMoveCount(fen: string): number {
 }
 
 function hasMateFor(score: EngineScore, color: Color): boolean {
-  if (score.type !== "mate") return false;
-  return color === "w" ? score.value > 0 : score.value < 0;
+  if (score.type !== "mate" && Math.abs(score.value) < 9000) return false;
+  const value = color === "w" ? score.value : -score.value;
+  return value > 0;
 }
 
 function terminalInfo(chess: Chess): { label: string; scoreWhite: EngineScore } | null {
@@ -441,7 +462,7 @@ function isTrickyMove(input: TrickyInput): boolean {
     epAfter,
   } = input;
   if (playedBest || book || isRecapture) return false;
-  if (winDrop <= 2.5 || winDrop > 15) return false;
+  if (winDrop <= GOOD_BAND || winDrop > MISTAKE_BAND) return false;
   if (moveIsRetreat(fenAfter, move, mover)) return false;
   const playedThreats = threatKinds(fenBefore, move, mover, rating, {
     fenAfter,
@@ -621,7 +642,7 @@ export async function analyzeGame(
 
   const moves: MoveAnalysis[] = [];
   const normalizedSans: string[] = [];
-  const accuracyCurve = ACCURACY_CALIBRATION[engineId] ?? ACCURACY_CALIBRATION.balanced;
+  const accuracyCurve = ACCURACY_CALIBRATION[engineId];
   let previousMover: Color | null = null;
   let previousEpLoss = 0;
   let previousCategory: Classification | null = null;
@@ -667,7 +688,7 @@ export async function analyzeGame(
       ? 0
       : clamp((accuracyEpBefore - accuracyEpAfter) * 100, 0, 100);
     const accuracyRaw =
-      playedBest || book || legalCount <= 1
+      playedBest || (book && winDrop < MISTAKE_BAND) || legalCount <= 1
         ? 100
         : 100 - accuracyCurve.scale * (1 - Math.exp(-accuracyCurve.decay * accuracyLoss));
     const accuracy = clamp(accuracyRaw, 0, 100);
@@ -711,7 +732,7 @@ export async function analyzeGame(
       rating,
     );
     const isRecapture = isRecaptureMove(game.moves, index);
-    const nearBest = playedBest || winDrop <= 2.5;
+    const nearBest = playedBest || winDrop <= GOOD_BAND;
     const brilliant = nearBest && isSacrifice && epAfter >= 0.5 && notAlreadyWinning;
 
     const criticalGap = rating !== null && rating < 1600 ? 10 : 15;
@@ -729,21 +750,20 @@ export async function analyzeGame(
     // A Miss is a move that fails to capitalize on the opponent's mistake:
     // the mover had at least an even chance before the move and let it slip
     // to roughly equal or worse. The loss bar is lower than a Mistake's.
-    const opponentJustErred = opponentKnown && previousWasError && previousEpLoss >= 5;
+    const opponentJustErred = opponentKnown && previousWasError && previousEpLoss >= INACCURACY_BAND;
     const missedWin =
-      opponentJustErred && winDrop >= 5 && epBefore >= 0.5 && epAfter <= 0.6;
+      opponentJustErred && winDrop >= INACCURACY_BAND && epBefore >= 0.5 && epAfter <= 0.6;
     const afterMateForMover = hasMateFor(after.scoreWhite, mover);
     const missedMate =
       before.lines.length > 0 &&
       topHasMate &&
       !playedBest &&
-      !afterMateForMover &&
-      winDrop >= 2;
+      !afterMateForMover;
 
     const opponent: Color = mover === "w" ? "b" : "w";
     const allowedMate = hasMateFor(after.scoreWhite, opponent);
     const isBlunder =
-      winDrop > 20 &&
+      winDrop > BLUNDER_BAND &&
       (allowedMate || lostMaterialInLine(rawMove.fenBefore, rawMove.fenAfter, after.lines[0], mover));
     const isMiss = !isBlunder && (missedWin || missedMate);
     const tricky = isTrickyMove({
@@ -762,7 +782,7 @@ export async function analyzeGame(
     });
 
     let category: Classification;
-    if (book && winDrop < 10) {
+    if (book && winDrop < MISTAKE_BAND) {
       category = "book";
     } else if (legalCount <= 1) {
       category = "forced";
@@ -778,11 +798,11 @@ export async function analyzeGame(
       category = "miss";
     } else if (tricky) {
       category = "tricky";
-    } else if (winDrop > 10) {
+    } else if (winDrop > MISTAKE_BAND) {
       category = "mistake";
-    } else if (winDrop > 5) {
+    } else if (winDrop > INACCURACY_BAND) {
       category = "inaccuracy";
-    } else if (winDrop > 2) {
+    } else if (winDrop > GOOD_BAND) {
       category = "good";
     } else {
       category = "excellent";

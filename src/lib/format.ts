@@ -38,11 +38,6 @@ export function expectedPointsWithCurve(
   return 1 / (1 + Math.exp(-slope * cp));
 }
 
-/** Expected points for White, from 0 to 1, adjusted for player rating. */
-export function expectedPointsWhite(score: EngineScore, rating?: number | null): number {
-  return expectedPointsWithCurve(score, "w", expectedPointsSlope(rating), 1200);
-}
-
 /** Expected points for the given color, from 0 to 1, adjusted for player rating. */
 export function expectedPointsForColor(
   score: EngineScore,
