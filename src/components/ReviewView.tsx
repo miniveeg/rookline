@@ -234,6 +234,13 @@ export function ReviewView({
       </AppHeader>
 
       <main className="review-page">
+        <div className="sr-only" role="status" aria-live="polite">
+          {error
+            ? "The review could not finish."
+            : result
+              ? "Review ready."
+              : "Stockfish is loading."}
+        </div>
         <section className="game-masthead">
           <div className="game-masthead__main">
             <h1>
@@ -434,7 +441,7 @@ export function ReviewView({
                 </div>
               </article>
             ) : !result ? (
-              <article className="coach-card coach-card--loading" aria-live="polite">
+              <article className="coach-card coach-card--loading">
                 <div className="scan-top">
                   <span className="scan-kicker">
                     <span className="live-dot" aria-hidden="true" />
@@ -460,7 +467,7 @@ export function ReviewView({
                   aria-valuenow={pct}
                   aria-label="Review progress"
                 >
-                  <span style={{ width: `${pct}%` }} />
+                  <span style={{ transform: `scaleX(${pct / 100})` }} />
                 </div>
                 <div className="scan-meta">
                   <strong>{pct}%</strong>
@@ -490,7 +497,6 @@ export function ReviewView({
             ) : (
               <>
                 <CoachPanel
-                  key={`${focusColor}-${safePly}`}
                   game={game}
                   review={result}
                   ply={safePly}

@@ -120,3 +120,17 @@ export function emptyCounts(): Record<Classification, number> {
     blunder: 0,
   };
 }
+
+/**
+ * The most frequent move types with at least one move, returned in rating order
+ * (Brilliant first) so the row reads like a move summary, not a ranking.
+ */
+export function topMoveTypes(
+  counts: Record<Classification, number>,
+  limit = 3,
+): Classification[] {
+  const selected = CLASS_ORDER.filter((kind) => counts[kind] > 0)
+    .sort((a, b) => counts[b] - counts[a] || CLASS_ORDER.indexOf(a) - CLASS_ORDER.indexOf(b))
+    .slice(0, limit);
+  return CLASS_ORDER.filter((kind) => selected.includes(kind));
+}

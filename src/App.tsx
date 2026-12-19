@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GamesView } from "./components/GamesView";
 import { Landing } from "./components/Landing";
 import { ReviewView } from "./components/ReviewView";
@@ -10,6 +10,7 @@ import {
 } from "./lib/chesscom";
 import { DEMO_FOCUS_COLOR, DEMO_GAME } from "./lib/demo";
 import { gameFromRaw } from "./lib/game";
+import { playerName } from "./lib/format";
 import type { Color, GameData, PlayerGamesResult, RawChessComGame } from "./types";
 
 type ViewName = "home" | "games" | "review";
@@ -41,6 +42,18 @@ export default function App() {
   const [phase, setPhase] = useState("");
   const [homeError, setHomeError] = useState<string | null>(null);
   const [gamesError, setGamesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (view === "review" && activeReview) {
+      const white = playerName(activeReview.game.white.username, "White");
+      const black = playerName(activeReview.game.black.username, "Black");
+      document.title = `${white} vs ${black} | Rookline`;
+    } else if (view === "games" && playerData) {
+      document.title = `${playerData.data.profile.username} | Rookline`;
+    } else {
+      document.title = "Rookline | Chess.com game review";
+    }
+  }, [view, activeReview, playerData]);
 
   function goHome() {
     setView("home");

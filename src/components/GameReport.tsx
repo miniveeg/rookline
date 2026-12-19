@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowUpRight, CheckCircle2, Lightbulb } from "lucide-react";
-import { CLASS_META, CLASS_ORDER } from "../lib/classifications";
+import { CLASS_META, CLASS_ORDER, topMoveTypes } from "../lib/classifications";
 import { buildCoachNote, momentNote } from "../lib/coach";
 import { playerName } from "../lib/format";
 import type { Color, GameData, MoveAnalysis, ReviewResult } from "../types";
@@ -70,7 +70,7 @@ function useInView<T extends Element>() {
   return [ref, inView] as const;
 }
 
-function useCountUp(target: number, active: boolean, duration = 900): number {
+function useCountUp(target: number, active: boolean, duration = 600): number {
   const [value, setValue] = useState(0);
   const currentRef = useRef(0);
 
@@ -185,6 +185,7 @@ export function GameReport({ game, review, focusColor, onJumpToPly }: GameReport
             summary.counts.great +
             summary.counts.best +
             summary.counts.excellent;
+          const topTypes = topMoveTypes(summary.counts);
           const isFocus = side.color === focusColor;
           return (
             <article
@@ -214,6 +215,28 @@ export function GameReport({ game, review, focusColor, onJumpToPly }: GameReport
                   ? "No moves played."
                   : `${topMoves} of ${summary.moveCount} moves were rated Excellent or better.`}
               </p>
+              {topTypes.length > 0 ? (
+                <div className="top-move-types">
+                  <span className="sr-only">Top 3 move types for {side.name}:</span>
+                  {topTypes.map((kind, index) => {
+                    const meta = CLASS_META[kind];
+                    const count = summary.counts[kind];
+                    return (
+                      <span
+                        className="top-move-type"
+                        data-class={kind}
+                        key={kind}
+                        style={{ "--i": index } as CSSProperties}
+                      >
+                        <ClassIcon kind={kind} size="md" />
+                        <span className="top-move-type__count">
+                          <strong>{count}</strong> {count === 1 ? meta.label : meta.plural}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : null}
             </article>
           );
         })}
@@ -222,7 +245,7 @@ export function GameReport({ game, review, focusColor, onJumpToPly }: GameReport
       <div className="report-grid">
         <article className="report-card breakdown-card">
           <div className="report-card__head">
-            <h3>Move counts</h3>
+            <h3>All move types</h3>
             <p>
               {focusName}, as {focusLabel}: {focusSummary.moveCount} moves
             </p>

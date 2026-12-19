@@ -45,7 +45,7 @@ export function EvalBar({
       aria-label={title}
     >
       <div className="eval-bar__track">
-        <div className="eval-bar__fill" style={{ height: `${percent}%` }} />
+        <div className="eval-bar__fill" style={{ transform: `scaleY(${percent / 100})` }} />
       </div>
       {!pending ? (
         <span

@@ -25,6 +25,8 @@
   --red: #b93a2e;
   --red-soft: #fae4df;
   --shadow-sm: 0 1px 2px rgba(17, 28, 23, 0.06);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --font-display: "Bricolage Grotesque Variable", "Trebuchet MS", sans-serif;
   --font-body: "Instrument Sans Variable", "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, Consolas, monospace;
@@ -124,6 +126,18 @@ button {
   color: inherit;
 }
 
+button,
+a,
+input,
+select {
+  touch-action: manipulation;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: rgba(38, 75, 214, 0.12);
+}
+
 a {
   color: inherit;
 }
@@ -137,6 +151,10 @@ h1,
 h2,
 h3 {
   text-wrap: balance;
+}
+
+main section[id] {
+  scroll-margin-top: 76px;
 }
 
 ::selection {
@@ -255,6 +273,17 @@ h3 {
   }
   to {
     transform: scaleX(1);
+  }
+}
+
+@keyframes top-type-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -423,10 +452,12 @@ h3 {
   flex: none;
 }
 
-.primary-btn:hover:not(:disabled) {
-  background: #1f3fc0;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 0 #142b88;
+@media (hover: hover) and (pointer: fine) {
+  .primary-btn:hover:not(:disabled) {
+    background: #1f3fc0;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 0 #142b88;
+  }
 }
 
 .primary-btn:active:not(:disabled) {
@@ -464,11 +495,13 @@ h3 {
     box-shadow 0.12s ease;
 }
 
-.light-btn:hover {
-  border-color: var(--gold);
-  background: var(--gold);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
+@media (hover: hover) and (pointer: fine) {
+  .light-btn:hover {
+    border-color: var(--gold);
+    background: var(--gold);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
+  }
 }
 
 .light-btn:active {
@@ -933,7 +966,7 @@ kbd {
   color: #74241a;
   font-size: 13.5px;
   line-height: 1.45;
-  animation: error-in 0.22s ease both;
+  animation: error-in 0.2s var(--ease-out) both;
 }
 
 .search-error svg {
@@ -1872,7 +1905,12 @@ kbd {
   cursor: pointer;
   transition:
     background 0.14s ease,
-    color 0.14s ease;
+    color 0.14s ease,
+    transform 0.12s var(--ease-out);
+}
+
+.segmented button:active {
+  transform: scale(0.97);
 }
 
 .segmented button + button {
@@ -2026,11 +2064,10 @@ kbd {
 
 .eval-bar__fill {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
   background: #f2f4ee;
-  transition: height 0.5s cubic-bezier(0.22, 0.8, 0.25, 1);
+  transform-origin: center bottom;
+  transition: transform 0.3s var(--ease-out);
 }
 
 .eval-bar--flipped .eval-bar__fill {
@@ -2139,10 +2176,12 @@ kbd {
     box-shadow 0.1s ease;
 }
 
-.icon-btn:hover:not(:disabled) {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: #f7f8f4;
+@media (hover: hover) and (pointer: fine) {
+  .icon-btn:hover:not(:disabled) {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: #f7f8f4;
+  }
 }
 
 .icon-btn:active:not(:disabled) {
@@ -2203,10 +2242,12 @@ kbd {
     transform 0.1s ease;
 }
 
-.flip-btn:hover {
-  border-color: var(--ink);
-  background: var(--paper-deep);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .flip-btn:hover {
+    border-color: var(--ink);
+    background: var(--paper-deep);
+    color: var(--ink);
+  }
 }
 
 .flip-btn:active {
@@ -2240,7 +2281,7 @@ kbd {
   border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow-sm);
-  animation: coach-in 0.22s cubic-bezier(0.22, 0.8, 0.25, 1) both;
+  animation: coach-in 0.2s var(--ease-out) both;
 }
 
 .coach-card--intro,
@@ -2572,11 +2613,13 @@ kbd {
 .scan-progress span {
   position: relative;
   display: block;
+  width: 100%;
   height: 100%;
   overflow: hidden;
   border-radius: 4px;
   background: var(--accent);
-  transition: width 0.25s ease;
+  transform-origin: left center;
+  transition: transform 0.25s var(--ease-out);
 }
 
 .scan-progress span::after {
@@ -2746,7 +2789,8 @@ kbd {
   cursor: pointer;
   transition:
     background 0.12s ease,
-    color 0.12s ease;
+    color 0.12s ease,
+    transform 0.12s var(--ease-out);
 }
 
 .move-btn:hover {
@@ -2771,7 +2815,7 @@ kbd {
 }
 
 .move-btn:active {
-  transform: translateY(1px);
+  transform: scale(0.98);
 }
 
 .move-san {
@@ -2873,6 +2917,9 @@ kbd {
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   background: var(--surface);
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease;
 }
 
 .accuracy-card.is-focus {
@@ -2930,6 +2977,7 @@ kbd {
   font-family: var(--font-display);
   font-size: clamp(46px, 5vw, 60px);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.05em;
   line-height: 1;
 }
@@ -2963,7 +3011,7 @@ kbd {
   border-radius: 3px;
   background: var(--green);
   transform-origin: left center;
-  animation: meter-grow 0.85s cubic-bezier(0.22, 0.8, 0.25, 1) both;
+  animation: meter-grow 0.6s var(--ease-out) both;
 }
 
 .accuracy-card[data-side="b"] .meter span {
@@ -2975,6 +3023,44 @@ kbd {
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.45;
+}
+
+.top-move-types {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 13px;
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.top-move-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--class-ink);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  animation: top-type-in 0.24s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+.top-move-type .class-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 10.5px;
+}
+
+.top-move-type__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.top-move-type__count strong {
+  font-weight: 750;
 }
 
 .report-grid {
@@ -3078,7 +3164,8 @@ kbd {
   cursor: pointer;
   transition:
     background 0.14s ease,
-    border-color 0.14s ease;
+    border-color 0.14s ease,
+    transform 0.12s var(--ease-out);
 }
 
 .moment-row:hover {
@@ -3088,6 +3175,7 @@ kbd {
 
 .moment-row:active {
   background: var(--paper-deep);
+  transform: scale(0.99);
 }
 
 .moment-row__move {
@@ -3199,16 +3287,16 @@ kbd {
 }
 
 .square--last::before {
-  animation: highlight-in 0.22s ease both;
+  animation: highlight-in 0.18s var(--ease-out) both;
 }
 
 .board-arrow-line {
   stroke-dasharray: 1;
-  animation: arrow-line-draw 0.26s cubic-bezier(0.2, 0.75, 0.25, 1) both;
+  animation: arrow-line-draw 0.24s cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
 .board-arrow-head {
-  animation: arrow-head-in 0.2s 0.08s ease-out both;
+  animation: arrow-head-in 0.18s 0.06s var(--ease-out) both;
 }
 
 /* ---------------------------------------------------------------------------
@@ -3518,12 +3606,25 @@ kbd {
   }
 
   .icon-btn {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
   }
 
   .flip-btn {
-    height: 34px;
+    height: 44px;
+  }
+
+  .segmented button {
+    min-height: 42px;
+  }
+
+  .move-btn {
+    min-height: 36px;
+    padding: 7px 6px;
+  }
+
+  .moment-row {
+    min-height: 44px;
   }
 
   .coach-card {
@@ -3679,7 +3780,9 @@ kbd {
   }
 
   .flip-btn {
-    padding: 0 9px;
+    justify-content: center;
+    width: 44px;
+    padding: 0;
   }
 
   .flip-btn span {
@@ -3739,11 +3842,38 @@ kbd {
     scroll-behavior: auto;
   }
 
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  .piece.piece--slide,
+  .square--last::before,
+  .board-arrow-line,
+  .board-arrow-head,
+  .meter span,
+  .coach-card,
+  .search-error,
+  .live-dot,
+  .board-frame--scanning::after,
+  .scan-progress span::after,
+  .top-move-type,
+  .spin {
+    animation: none !important;
+  }
+
+  .eval-bar__fill,
+  .scan-progress span {
+    transition: none !important;
+  }
+
+  .nav-cta:active,
+  .ghost-btn:active,
+  .primary-btn:hover:not(:disabled),
+  .primary-btn:active:not(:disabled),
+  .light-btn:hover,
+  .light-btn:active,
+  .segmented button:active,
+  .icon-btn:active:not(:disabled),
+  .flip-btn:active,
+  .search-examples button:active:not(:disabled),
+  .move-btn:active,
+  .moment-row:active {
+    transform: none;
   }
 }
