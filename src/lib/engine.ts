@@ -224,6 +224,9 @@ class StockfishWorker {
       };
 
       this.listeners.add(listener);
+      // Clear the transposition table for each position so results do not
+      // depend on which positions a worker happened to evaluate earlier.
+      worker.postMessage("ucinewgame");
       worker.postMessage(`position fen ${fen}`);
       worker.postMessage(`go depth ${depth}`);
     });

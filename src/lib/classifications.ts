@@ -12,6 +12,7 @@ export interface ClassificationMeta {
 export const CLASS_ORDER: Classification[] = [
   "brilliant",
   "great",
+  "tricky",
   "best",
   "excellent",
   "good",
@@ -36,6 +37,13 @@ export const CLASS_META: Record<Classification, ClassificationMeta> = {
     plural: "Great",
     blurb: "The only move that keeps the advantage.",
     glyph: "!",
+    tone: "positive",
+  },
+  tricky: {
+    label: "Tricky",
+    plural: "Tricky",
+    blurb: "A good move or small slip that sets a hard-to-see threat.",
+    glyph: "?!",
     tone: "positive",
   },
   best: {
@@ -109,6 +117,7 @@ export function emptyCounts(): Record<Classification, number> {
   return {
     brilliant: 0,
     great: 0,
+    tricky: 0,
     best: 0,
     excellent: 0,
     good: 0,
@@ -122,15 +131,13 @@ export function emptyCounts(): Record<Classification, number> {
 }
 
 /**
- * The most frequent move types with at least one move, returned in rating order
- * (Brilliant first) so the row reads like a move summary, not a ranking.
+ * The three highest-rated move types that actually occurred, in rating order.
+ * Ranking by quality keeps Brilliant, Great, and Tricky visible even when they
+ * are rare, instead of hiding them behind the most common type.
  */
 export function topMoveTypes(
   counts: Record<Classification, number>,
   limit = 3,
 ): Classification[] {
-  const selected = CLASS_ORDER.filter((kind) => counts[kind] > 0)
-    .sort((a, b) => counts[b] - counts[a] || CLASS_ORDER.indexOf(a) - CLASS_ORDER.indexOf(b))
-    .slice(0, limit);
-  return CLASS_ORDER.filter((kind) => selected.includes(kind));
+  return CLASS_ORDER.filter((kind) => counts[kind] > 0).slice(0, limit);
 }

@@ -13,13 +13,13 @@ export function scoreToWhite(score: { type: "cp" | "mate"; value: number }, side
 }
 
 /**
- * The expected-points curve is steeper for stronger players. Chess.com does
- * not publish its curve, so this is a simple rating-aware approximation:
- * lower-rated games are treated as more volatile.
+ * Expected-points curve. Chess.com does not publish its exact curve, so this
+ * approximation rises with rating: low-rated games are volatile, so a +10
+ * position is far from a certain win, while higher-rated players convert it.
  */
 export function expectedPointsSlope(rating?: number | null): number {
   const safeRating = rating === null || rating === undefined ? 1500 : clamp(rating, 400, 2900);
-  return clamp(0.0024 + ((safeRating - 600) * 0.0016) / 1800, 0.0024, 0.004);
+  return clamp(0.0015 + ((safeRating - 400) * 0.002) / 2600, 0.0015, 0.0036);
 }
 
 /** Expected points for White, from 0 to 1, adjusted for player rating. */

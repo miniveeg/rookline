@@ -42,6 +42,11 @@
   --class-soft: #dfeafb;
   --class-ink: #1b438a;
 }
+[data-class="tricky"] {
+  --class-color: #7454c9;
+  --class-soft: #eae3fb;
+  --class-ink: #47308f;
+}
 [data-class="best"] {
   --class-color: #2f7f48;
   --class-soft: #e0f0e2;

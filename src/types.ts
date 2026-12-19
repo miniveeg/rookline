@@ -7,6 +7,7 @@ export type EngineId = "quick" | "balanced" | "deep";
 export type Classification =
   | "brilliant"
   | "great"
+  | "tricky"
   | "best"
   | "excellent"
   | "good"

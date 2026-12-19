@@ -16,7 +16,7 @@ import type {
 import { emptyCounts } from "./classifications";
 import { EngineDisposedError, type EnginePool } from "./engine";
 import { getEngineOption } from "./engines";
-import { clamp, expectedPointsForColor, scoreToWhite } from "./format";
+import { clamp, expectedPointsForColor, scoreToWhite, winProbabilityForColor } from "./format";
 import { isBookPosition, normalizeSan } from "./openings";
 
 export class AnalysisCancelledError extends Error {
@@ -200,7 +200,7 @@ function seeCapture(
 function detectSacrifice(
   fenBefore: string,
   fenAfter: string,
-  rawMove: RawPly,
+  rawMove: Pick<RawPly, "captured" | "promotion">,
   mover: Color,
   rating: number | null,
 ): boolean {
@@ -267,6 +267,188 @@ function lostMaterialInLine(
     return false;
   }
   return startMaterial - minimum >= 1;
+}
+
+type ThreatKind = "sacrifice" | "fork" | "mate";
+
+interface ThreatMove {
+  uci: string;
+  from: string;
+  to: string;
+  piece: string;
+  captured?: string;
+  promotion?: string;
+}
+
+const THREAT_VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 10 };
+
+function isRecaptureMove(moves: RawPly[], index: number): boolean {
+  if (index <= 0) return false;
+  const current = moves[index];
+  const previous = moves[index - 1];
+  return Boolean(current.captured && previous.captured && previous.to === current.to);
+}
+
+function moveIsRetreat(fenAfter: string, rawMove: ThreatMove, mover: Color): boolean {
+  if (rawMove.captured || rawMove.promotion) return false;
+  if (rawMove.piece === "p" || rawMove.piece === "n") return false;
+  try {
+    if (new Chess(fenAfter).inCheck()) return false;
+  } catch {
+    return false;
+  }
+  const fromRank = Number(rawMove.from[1]);
+  const toRank = Number(rawMove.to[1]);
+  const forward = mover === "w" ? 1 : -1;
+  return (toRank - fromRank) * forward < 0;
+}
+
+/** The moved piece forks two enemy pieces, or the king plus a piece. */
+function isForkAfterMove(fenAfter: string, mover: Color, to: string): boolean {
+  try {
+    const chess = new Chess(fenAfter);
+    const piece = chess.get(to as Square);
+    if (!piece || piece.color !== mover || piece.type === "k") return false;
+    const opponent: Color = mover === "w" ? "b" : "w";
+    let piecesAttacked = 0;
+    let kingAttacked = false;
+    for (const row of chess.board()) {
+      for (const victim of row) {
+        if (!victim || victim.color !== opponent) continue;
+        if (!chess.attackers(victim.square, mover).includes(to as Square)) continue;
+        if (victim.type === "k") kingAttacked = true;
+        else if ((THREAT_VALUES[victim.type] ?? 0) >= 3) piecesAttacked += 1;
+      }
+    }
+    if (!(piecesAttacked >= 2 || (kingAttacked && piecesAttacked >= 1))) return false;
+    // A fork that just hangs the forking piece is not a threat.
+    for (const capture of chess.moves({ verbose: true })) {
+      if (capture.captured && capture.to === to) {
+        const gain = seeCapture(
+          fenAfter,
+          capture.from as Square,
+          capture.to as Square,
+          capture.promotion as Promotion | undefined,
+          0,
+        );
+        if (gain > 0) return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** After a quiet move, would the mover have mate in one if the opponent passed? */
+function hasMateThreat(fenAfter: string, mover: Color): boolean {
+  try {
+    const chess = new Chess(fenAfter);
+    if (chess.isGameOver() || chess.isCheck()) return false;
+    const parts = chess.fen().split(" ");
+    parts[1] = mover;
+    parts[3] = "-";
+    const threat = new Chess(parts.join(" "));
+    for (const move of threat.moves({ verbose: true })) {
+      threat.move(move);
+      const mate = threat.isCheckmate();
+      threat.undo();
+      if (mate) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function threatKinds(
+  fenBefore: string,
+  rawMove: ThreatMove,
+  mover: Color,
+  rating: number | null,
+  known?: { fenAfter: string; sacrifice: boolean },
+): Set<ThreatKind> {
+  const kinds = new Set<ThreatKind>();
+  const fenAfter = known?.fenAfter ?? applyUci(fenBefore, rawMove.uci);
+  if (!fenAfter) return kinds;
+  try {
+    if (new Chess(fenAfter).isCheckmate()) return kinds;
+  } catch {
+    return kinds;
+  }
+  if (known ? known.sacrifice : detectSacrifice(fenBefore, fenAfter, rawMove, mover, rating)) {
+    kinds.add("sacrifice");
+  }
+  if (isForkAfterMove(fenAfter, mover, rawMove.to)) kinds.add("fork");
+  if (hasMateThreat(fenAfter, mover)) kinds.add("mate");
+  return kinds;
+}
+
+interface TrickyInput {
+  fenBefore: string;
+  fenAfter: string;
+  move: ThreatMove;
+  mover: Color;
+  rating: number | null;
+  bestUci: string | null;
+  playedBest: boolean;
+  book: boolean;
+  isRecapture: boolean;
+  isSacrifice: boolean;
+  winDrop: number;
+  epAfter: number;
+}
+
+/**
+ * Chess.com's Tricky: a Good move or Inaccuracy that sets a fork or mate
+ * threat, while the best move is not that kind of threat. Retreats and simple
+ * recaptures do not count. Pure sacrifices are left out because a shallow
+ * search cannot reliably separate a real trap from a loose piece.
+ */
+function isTrickyMove(input: TrickyInput): boolean {
+  const {
+    fenBefore,
+    fenAfter,
+    move,
+    mover,
+    rating,
+    bestUci,
+    playedBest,
+    book,
+    isRecapture,
+    isSacrifice,
+    winDrop,
+    epAfter,
+  } = input;
+  if (playedBest || book || isRecapture) return false;
+  if (winDrop <= 2.5 || winDrop > 15) return false;
+  if (moveIsRetreat(fenAfter, move, mover)) return false;
+  const playedThreats = threatKinds(fenBefore, move, mover, rating, {
+    fenAfter,
+    sacrifice: isSacrifice,
+  });
+  // Simply hanging a piece while already losing is not a tricky sacrifice.
+  if (epAfter < 0.4) playedThreats.delete("sacrifice");
+  const concrete = [...playedThreats].filter((kind) => kind === "fork" || kind === "mate");
+  if (concrete.length === 0 || !bestUci) return false;
+
+  let bestMove: ThreatMove;
+  try {
+    const chess = new Chess(fenBefore);
+    const played = chess.move(moveObject(bestUci));
+    bestMove = {
+      uci: bestUci,
+      from: played.from,
+      to: played.to,
+      piece: played.piece,
+      captured: played.captured,
+      promotion: played.promotion,
+    };
+  } catch {
+    return false;
+  }
+  const bestThreats = threatKinds(fenBefore, bestMove, mover, rating);
+  return concrete.some((kind) => !bestThreats.has(kind));
 }
 
 function summarizeSide(moves: MoveAnalysis[], color: Color): SideSummary {
@@ -434,19 +616,19 @@ export async function analyzeGame(
     normalizedSans.push(normalizeSan(rawMove.san));
     const book = isBookPosition(normalizedSans);
 
-    // Rating-aware expected points (0 to 1). The loss is kept on a 0 to 100
-    // scale in MoveAnalysis.winDrop so existing report copy stays consistent.
-    const epBefore = expectedPointsForColor(before.scoreWhite, mover, rating);
-    const epAfter = expectedPointsForColor(after.scoreWhite, mover, rating);
-    const winDrop = clamp((epBefore - epAfter) * 100, 0, 100);
-    const accuracy = clamp(
-      103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669,
-      0,
-      100,
-    );
-
     const bestUci = before.bestUci ?? rawMove.uci;
     const playedBest = before.bestUci !== null && rawMove.uci === before.bestUci;
+
+    // Rating-aware expected points (0 to 1). The loss is kept on a 0 to 100
+    // scale in MoveAnalysis.winDrop so existing report copy stays consistent.
+    // The engine's top move always scores 100, which removes search noise.
+    const epBefore = expectedPointsForColor(before.scoreWhite, mover, rating);
+    const epAfterRaw = expectedPointsForColor(after.scoreWhite, mover, rating);
+    const epAfter = playedBest ? epBefore : epAfterRaw;
+    const winDrop = playedBest ? 0 : clamp((epBefore - epAfterRaw) * 100, 0, 100);
+    const accuracy = playedBest
+      ? 100
+      : clamp(103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669, 0, 100);
     const engineBestLine = before.lines[0];
     const bestLineSan =
       engineBestLine && engineBestLine.sanMoves.length > 0
@@ -464,18 +646,20 @@ export async function analyzeGame(
     }));
 
     const topHasMate = before.lines.length > 0 && hasMateFor(before.scoreWhite, mover);
-    let secondEp = 0;
     let onlyMoveGap = 0;
     if (before.lines.length >= 2) {
-      secondEp = expectedPointsForColor(before.lines[1].scoreWhite, mover, rating);
+      const secondEp = expectedPointsForColor(before.lines[1].scoreWhite, mover, rating);
       onlyMoveGap = Math.max(0, (epBefore - secondEp) * 100);
     } else if (before.lines.length === 1 && topHasMate) {
-      secondEp = 0;
       onlyMoveGap = 100;
     }
-    // With no second line, the position after the move is the fallback.
-    const alternativeEp = before.lines.length >= 2 ? secondEp : epAfter;
-    const notAlreadyWinning = alternativeEp < 0.9;
+    // "Already winning" uses the standard win-probability scale, not the
+    // flatter low-rating expected-points curve, so the gate stays meaningful.
+    const alternativeWin =
+      before.lines.length >= 2
+        ? winProbabilityForColor(before.lines[1].scoreWhite, mover)
+        : winProbabilityForColor(after.scoreWhite, mover);
+    const notAlreadyWinning = alternativeWin < 0.9;
 
     const legalCount = legalMoveCount(rawMove.fenBefore);
     const isSacrifice = detectSacrifice(
@@ -485,32 +669,52 @@ export async function analyzeGame(
       mover,
       rating,
     );
+    const isRecapture = isRecaptureMove(game.moves, index);
     const nearBest = playedBest || winDrop <= 2.5;
     const brilliant = nearBest && isSacrifice && epAfter >= 0.5 && notAlreadyWinning;
 
     const criticalGap = rating !== null && rating < 1600 ? 10 : 15;
-    const flipsOutcome =
-      (secondEp < 0.5 && epBefore >= 0.5) || (secondEp < 0.65 && epBefore >= 0.7);
     const great =
-      nearBest &&
-      winDrop <= 2 &&
+      playedBest &&
+      !topHasMate &&
       notAlreadyWinning &&
       epBefore < 0.97 &&
-      (onlyMoveGap >= criticalGap || flipsOutcome);
+      epAfter >= 0.5 &&
+      onlyMoveGap >= criticalGap;
 
     const opponentKnown = index > 0 && previousMover !== null && previousMover !== mover;
-    const opponentJustErred = opponentKnown && previousEpLoss >= 10;
+    const opponentJustErred = opponentKnown && previousEpLoss >= 5;
     const missedWin =
-      opponentJustErred && epBefore >= 0.72 && winDrop >= 10 && epAfter <= 0.6;
-    const hadForcedMate = before.lines.length > 0 && topHasMate && epBefore > 0.999;
-    const missedMate = hadForcedMate && epAfter <= 0.999 && !playedBest && winDrop >= 2;
+      opponentJustErred && epBefore >= 0.65 && winDrop >= 10 && epAfter >= 0.45;
+    const afterMateForMover = hasMateFor(after.scoreWhite, mover);
+    const missedMate =
+      before.lines.length > 0 &&
+      topHasMate &&
+      !playedBest &&
+      !afterMateForMover &&
+      winDrop >= 5 &&
+      epAfter >= 0.5;
 
     const opponent: Color = mover === "w" ? "b" : "w";
     const allowedMate = hasMateFor(after.scoreWhite, opponent);
     const isBlunder =
-      winDrop >= 20 &&
+      winDrop > 20 &&
       (allowedMate || lostMaterialInLine(rawMove.fenBefore, rawMove.fenAfter, after.lines[0], mover));
     const isMiss = !isBlunder && (missedWin || missedMate);
+    const tricky = isTrickyMove({
+      fenBefore: rawMove.fenBefore,
+      fenAfter: rawMove.fenAfter,
+      move: rawMove,
+      mover,
+      rating,
+      bestUci,
+      playedBest,
+      book,
+      isRecapture,
+      isSacrifice,
+      winDrop,
+      epAfter,
+    });
 
     let category: Classification;
     if (book && winDrop < 10) {
@@ -521,20 +725,22 @@ export async function analyzeGame(
       category = "brilliant";
     } else if (great) {
       category = "great";
-    } else if (playedBest || winDrop <= 0.2) {
+    } else if (playedBest) {
       category = "best";
     } else if (isBlunder) {
       category = "blunder";
     } else if (isMiss) {
       category = "miss";
-    } else if (winDrop >= 10) {
+    } else if (tricky) {
+      category = "tricky";
+    } else if (winDrop > 15) {
       category = "mistake";
-    } else if (winDrop >= 5) {
+    } else if (winDrop > 5) {
       category = "inaccuracy";
-    } else if (winDrop <= 2) {
-      category = "excellent";
-    } else {
+    } else if (winDrop > 2) {
       category = "good";
+    } else {
+      category = "excellent";
     }
 
     moves.push({

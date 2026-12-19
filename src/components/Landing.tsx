@@ -351,7 +351,7 @@ export function Landing({
             <div className="section-intro section-intro--row">
               <h2 id="ratings-title">Move ratings</h2>
               <p className="section-intro__text">
-                Rookline uses eleven labels in the chess.com style. They come from Stockfish’s
+                Rookline uses twelve labels in the chess.com style. They come from Stockfish’s
                 evaluation, your rating, and expected points, not from chess.com itself.
               </p>
             </div>

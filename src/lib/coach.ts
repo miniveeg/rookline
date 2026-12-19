@@ -42,6 +42,8 @@ export function coachHeadline(move: MoveAnalysis): string {
       return "A sound sacrifice.";
     case "great":
       return "The only move that works.";
+    case "tricky":
+      return "A tricky threat.";
     case "best":
       return "The best move.";
     case "excellent":
@@ -89,6 +91,8 @@ export function buildExplanation(
       return `A sound sacrifice. ${san} gives up material, but the engine still sees ${evalPhrase(move.evalAfter, move.terminalAfter)}. ${move.playedBest ? "It was the best move." : "It was nearly as good as the best move."}`;
     case "great":
       return `${san} was the only move that kept the position together. It holds ${evalPhrase(move.evalAfter, move.terminalAfter)}.`;
+    case "tricky":
+      return `${san} sets a hard-to-see threat. It is awkward to meet, though ${best} was stronger.`;
     case "best":
       return `The engine’s top choice. ${san} keeps ${evalPhrase(move.evalAfter, move.terminalAfter)}.`;
     case "excellent":
@@ -135,7 +139,9 @@ export function arrowColorFor(category: MoveAnalysis["category"]): "good" | "bad
 export function shouldShowAlternative(move: MoveAnalysis): boolean {
   return (
     move.bestUci !== move.uci &&
-    ["good", "excellent", "inaccuracy", "mistake", "miss", "blunder"].includes(move.category)
+    ["good", "excellent", "tricky", "inaccuracy", "mistake", "miss", "blunder"].includes(
+      move.category,
+    )
   );
 }
 

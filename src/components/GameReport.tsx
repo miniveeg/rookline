@@ -321,8 +321,8 @@ export function GameReport({ game, review, focusColor, onJumpToPly }: GameReport
 
       <p className="report-fineprint">
         Ratings come from {review.engineLabel} at depth {review.depth}, running on your device.
-        They use rating-aware expected points, sacrifice checks, and only-move checks. They follow
-        the chess.com review style, but they are not official chess.com ratings. Game result:{" "}
+        They use a rating-aware expected-points curve plus sacrifice, threat, and only-move checks.
+        They follow the chess.com review style, but they are not official chess.com ratings. Game result:{" "}
         {formatResultChip(game.result)} ({game.resultLabel}).
       </p>
     </section>
